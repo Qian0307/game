@@ -1,0 +1,319 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Magic Escape: Fruit & Mystery</title>
+    <link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&family=Noto+Sans+TC:wght@500;700&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            --primary: #6c5ce7;
+            --gold: #f1c40f;
+            --wood: #3d2b1f;
+        }
+
+        body, html {
+            margin: 0; padding: 0; height: 100%; width: 100%;
+            background: #000; font-family: 'Fredoka', 'Noto Sans TC', sans-serif;
+            overflow: hidden; display: flex; flex-direction: column; align-items: center;
+        }
+
+        /* 頂部 HUD */
+        .hud {
+            width: 100%; max-width: 800px; padding: 15px; z-index: 100;
+            display: flex; justify-content: center; gap: 15px;
+        }
+        .slot {
+            width: 55px; height: 55px; border: 2px solid #444; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 28px; background: rgba(0,0,0,0.8); color: #555; transition: 0.5s;
+        }
+        .slot.active { border-color: var(--gold); color: var(--gold); background: rgba(241, 196, 15, 0.2); }
+
+        /* 遊戲視窗 */
+        #game-view {
+            width: 95%; max-width: 900px; height: 600px;
+            background: #2d3436; border: 8px solid #5d4037; border-radius: 20px;
+            position: relative; overflow: hidden; box-shadow: 0 0 50px rgba(0,0,0,1);
+        }
+
+        /* 手電筒遮罩 */
+        #flashlight-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: radial-gradient(circle 120px at var(--x, 50%) var(--y, 50%), transparent 0%, rgba(0,0,0,0.98) 100%);
+            pointer-events: none; z-index: 10;
+        }
+
+        /* 房間場景 (雜亂感) */
+        #library-room {
+            width: 100%; height: 100%; 
+            background: url('https://www.transparenttextures.com/patterns/dark-wood.png'), #2c3e50;
+            position: relative;
+        }
+
+        /* 房間物件 */
+        .room-obj { position: absolute; cursor: pointer; transition: 0.3s; filter: brightness(0.5); font-size: 50px; }
+        .room-obj:hover { filter: brightness(1.2) scale(1.1); }
+        .puzzle-item { animation: glow 2s infinite alternate; }
+        @keyframes glow { from { filter: brightness(0.5); } to { filter: brightness(1.2) drop-shadow(0 0 10px var(--gold)); } }
+
+        /* 雜物 (干擾項) */
+        .clutter { pointer-events: none; filter: brightness(0.3); position: absolute; font-size: 40px; }
+
+        /* 關卡彈窗 */
+        .stage-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            background: white; z-index: 20; display: none;
+            flex-direction: column; align-items: center; padding: 25px; box-sizing: border-box; color: #333;
+        }
+        .stage-overlay.active { display: flex; animation: fadeIn 0.3s ease; }
+
+        /* P 關卡格子 */
+        .p-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 15px; }
+        .p-box { padding: 12px; border: 2px solid #ddd; border-radius: 10px; cursor: pointer; font-weight: 600; text-align: center; }
+        .p-box.selected { background: var(--primary); color: white; }
+
+        /* A 閱讀區 */
+        .reading-area {
+            background: #fdfdfd; padding: 20px; border-radius: 15px; border: 1px solid #eee;
+            text-align: left; line-height: 1.8; font-size: 19px; max-width: 600px; box-shadow: inset 0 0 10px rgba(0,0,0,0.05);
+        }
+        .translation { font-size: 14px; color: #777; margin-top: 10px; border-top: 1px dashed #ccc; padding-top: 10px; }
+
+        /* S 翻牌 */
+        .memory-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; width: 100%; max-width: 520px; }
+        .card { height: 80px; cursor: pointer; position: relative; transform-style: preserve-3d; transition: 0.6s; }
+        .card.flipped { transform: rotateY(180deg); }
+        .card-face { position: absolute; width: 100%; height: 100%; backface-visibility: hidden; border-radius: 8px; display: flex; align-items: center; justify-content: center; border: 1px solid #ddd; }
+        .card-front { background: var(--primary); color: white; font-size: 30px; }
+        .card-back { background: #fff; transform: rotateY(180deg); font-size: 14px; font-weight: bold; text-align: center; }
+
+        /* 最終大門密碼鎖 */
+        .lock-box { background: #eee; padding: 30px; border-radius: 20px; border: 5px solid #555; }
+        .pass-input { width: 50px; height: 60px; font-size: 35px; text-align: center; border: 2px solid #333; margin: 5px; text-transform: uppercase; }
+
+        .btn { background: var(--primary); color: white; border: none; padding: 12px 30px; font-size: 20px; border-radius: 30px; cursor: pointer; margin-top: 20px; }
+        .close-btn { position: absolute; top: 15px; right: 25px; font-size: 35px; cursor: pointer; color: #999; }
+        @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+    </style>
+</head>
+<body onmousemove="moveFlashlight(event)">
+
+    <div class="hud">
+        <div class="slot" id="s0">?</div>
+        <div class="slot" id="s1">?</div>
+        <div class="slot" id="s2">?</div>
+        <div class="slot" id="s3">?</div>
+    </div>
+
+    <div id="game-view">
+        <div id="flashlight-overlay"></div>
+
+        <div id="library-room">
+            <!-- 裝飾用雜物 -->
+            <div class="clutter" style="top:50px; left:200px;">🪑</div>
+            <div class="clutter" style="top:250px; left:50px;">🪴</div>
+            <div class="clutter" style="bottom:100px; right:300px;">🧸</div>
+            <div class="clutter" style="top:400px; left:350px;">🕯️</div>
+            <div class="clutter" style="top:150px; right:400px;">🖼️</div>
+            <div class="clutter" style="bottom:200px; left:450px;">🏺</div>
+
+            <!-- 真正發光的謎題物件 -->
+            <div id="door-obj" class="room-obj" style="bottom: 180px; left: 50%; transform: translateX(-50%); font-size: 150px; filter: brightness(0.2);" onclick="openDoorUI()">🚪</div>
+            <div id="book-obj" class="room-obj puzzle-item" style="top: 80px; left: 80px;" onclick="openStage(1)">📗</div>
+            <div id="basket-obj" class="room-obj puzzle-item" style="bottom: 120px; right: 100px;" onclick="openStage(2)">🧺</div>
+            <div id="chest-obj" class="room-obj puzzle-item" style="top: 200px; right: 80px;" onclick="openStage(3)">📦</div>
+            <div id="mirror-obj" class="room-obj puzzle-item" style="bottom: 80px; left: 150px;" onclick="openStage(4)">🪞</div>
+        </div>
+
+        <!-- Stage 1: P Path -->
+        <div id="stg-1" class="stage-overlay">
+            <span class="close-btn" onclick="closeStage()">×</span>
+            <h3>Challenge 1: The P-Path</h3>
+            <p>請點選格子中所有 <b>"P"</b> 開頭的單字：</p>
+            <div class="p-grid" id="p-grid"></div>
+            <button class="btn" onclick="checkL1()">Confirm</button>
+        </div>
+
+        <!-- Stage 2: A Reading (Fruits) -->
+        <div id="stg-2" class="stage-overlay">
+            <span class="close-btn" onclick="closeStage()">×</span>
+            <h3>Challenge 2: The Magic Basket</h3>
+            <div class="reading-area">
+                Look at the basket on the table. In the basket, there are two red apples and three yellow bananas. 
+                I also see one purple grape near the small ant. Can you count all the fruits in the basket?
+                <div class="translation">
+                
+                </div>
+            </div>
+            <p>文章中提到的水果總共有多少個？</p>
+            <input type="number" id="fruit-count" style="font-size: 30px; width: 100px; text-align: center;">
+            <button class="btn" onclick="checkL2()">Submit Count</button>
+        </div>
+
+        <!-- Stage 3: S Memory -->
+        <div id="stg-3" class="stage-overlay">
+            <span class="close-btn" onclick="closeStage()">×</span>
+            <h3>Challenge 3: Memory Pairs</h3>
+            <div class="memory-grid" id="s-board"></div>
+        </div>
+
+        <!-- Stage 4: S Logic -->
+        <div id="stg-4" class="stage-overlay">
+            <span class="close-btn" onclick="closeStage()">×</span>
+            <h3>Challenge 4: Mystery Clue</h3>
+            <div style="background: #fffbe6; padding: 20px; border: 2px dashed #f1c40f; text-align: left;">
+                1. I am NOT an animal. (我不是動物)<br>
+                2. I keep your feet warm. (我讓你的腳保持溫暖)<br>
+                3. My name starts with <b>"S"</b>. (S 開頭)
+            </div>
+            <div class="p-grid" style="grid-template-columns: repeat(3, 1fr); width: 100%;">
+                <div class="p-box" onclick="checkL4('Sun')">☀️<br>Sun</div>
+                <div class="p-box" onclick="checkL4('Snake')">🐍<br>Snake</div>
+                <div class="p-box" onclick="checkL4('Socks')">🧦<br>Socks</div>
+                <div class="p-box" onclick="checkL4('Soap')">🧼<br>Soap</div>
+                <div class="p-box" onclick="checkL4('Spider')">🕷️<br>Spider</div>
+                <div class="p-box" onclick="checkL4('Ship')">🚢<br>Ship</div>
+            </div>
+        </div>
+
+        <!-- 大門 UI -->
+        <div id="stg-door" class="stage-overlay">
+            <span class="close-btn" onclick="closeStage()">×</span>
+            <div class="lock-box">
+                <h2>PASSWORD LOCK</h2>
+                <p>輸入 4 位字母密碼以逃脫：</p>
+                <div>
+                    <input type="text" class="pass-input" maxlength="1" id="p1">
+                    <input type="text" class="pass-input" maxlength="1" id="p2">
+                    <input type="text" class="pass-input" maxlength="1" id="p3">
+                    <input type="text" class="pass-input" maxlength="1" id="p4">
+                </div>
+                <button class="btn" onclick="checkFinal()">UNLOCK</button>
+            </div>
+        </div>
+
+        <!-- 勝利 -->
+        <div id="stg-win" class="stage-overlay">
+            <div style="font-size: 100px;">🦁</div>
+            <h2 style="color:var(--primary)">CONGRATULATIONS!</h2>
+            <p>你成功逃出了魔法圖書館！</p>
+            <button class="btn" onclick="location.reload()">Replay</button>
+        </div>
+    </div>
+
+    <div id="npc-panel" style="width: 95%; max-width: 900px; height: 100px; background: #fffbe6; border-top: 5px solid var(--gold); display: flex; align-items: center; padding: 0 20px; box-sizing: border-box; z-index: 100;">
+        <div style="font-size: 50px; margin-right: 20px;">🦉</div>
+        <div id="npc-text" style="font-size: 18px; color: #333;">你好！我是 Oliver。這裡很暗，移動手電筒尋找發光的物品來獲得密鑰吧！</div>
+    </div>
+
+    <script>
+        function moveFlashlight(e) {
+            const rect = document.getElementById('game-view').getBoundingClientRect();
+            const x = ((e.clientX - rect.left) / rect.width) * 100;
+            const y = ((e.clientY - rect.top) / rect.height) * 100;
+            document.getElementById('flashlight-overlay').style.setProperty('--x', x + '%');
+            document.getElementById('flashlight-overlay').style.setProperty('--y', y + '%');
+        }
+
+        function updateNPC(t) { document.getElementById('npc-text').innerText = t; }
+
+        function openStage(n) {
+            closeStage();
+            document.getElementById(`stg-${n}`).classList.add('active');
+            if(n===1) initL1();
+            if(n===3) initMemory();
+        }
+
+        function closeStage() { document.querySelectorAll('.stage-overlay').forEach(s => s.classList.remove('active')); }
+
+        function openDoorUI() {
+            if(document.querySelectorAll('.slot.active').length < 4) {
+                updateNPC("你還沒有找齊所有字母碎片喔！再去搜查一下。");
+            } else {
+                openStage('door');
+            }
+        }
+
+        function unlock(idx, char) {
+            const slot = document.getElementById(`s${idx}`);
+            slot.innerText = char; slot.classList.add('active');
+            closeStage();
+            updateNPC(`太棒了！獲得字母獎牌 "${char}"！再去找下一個。`);
+        }
+
+        // --- L1: P Path (12 words) ---
+        function initL1() {
+            const grid = document.getElementById('p-grid');
+            const data = [
+                {w:'Pig', p:true}, {w:'Dog', p:false}, {w:'Pen', p:true}, {w:'Cat', p:false},
+                {w:'Pan', p:true}, {w:'Box', p:false}, {w:'Panda', p:true}, {w:'Desk', p:false},
+                {w:'Pot', p:true}, {w:'Bag', p:false}, {w:'Pear', p:true}, {w:'Bus', p:false}
+            ];
+            grid.innerHTML = '';
+            data.forEach(item => {
+                const d = document.createElement('div');
+                d.className = 'p-box'; d.innerText = item.w;
+                d.onclick = () => d.classList.toggle('selected');
+                d.dataset.isP = item.p; grid.appendChild(d);
+            });
+        }
+        function checkL1() {
+            const boxes = document.querySelectorAll('.p-box');
+            let ok = true;
+            boxes.forEach(b => { if((b.classList.contains('selected')) !== (b.dataset.isP==='true')) ok = false; });
+            if(ok) unlock(0, 'P'); else updateNPC("有些單字不是 P 開頭喔，再檢查一下！");
+        }
+
+        // --- L2: A Fruit Count ---
+        function checkL2() {
+            // 2 Apples + 3 Bananas + 1 Grape = 6
+            if(document.getElementById('fruit-count').value == '6') unlock(1, 'A');
+            else updateNPC("算錯囉！仔細看文章裡說有幾顆 Apple, Banana 和 Grape？");
+        }
+
+        // --- L3: S Memory (16 cards) ---
+        const sItems = [
+            {t:'Sun', i:'☀️'}, {t:'Sun', i:'☀️'}, {t:'Star', i:'⭐'}, {t:'Star', i:'⭐'},
+            {t:'Snake', i:'🐍'}, {t:'Snake', i:'🐍'}, {t:'Sad', i:'😢'}, {t:'Sad', i:'😢'},
+            {t:'Six', i:'6️⃣'}, {t:'Six', i:'6️⃣'}, {t:'Ship', i:'🚢'}, {t:'Ship', i:'🚢'},
+            {t:'Spider', i:'🕷️'}, {t:'Spider', i:'🕷️'}, {t:'Spoon', i:'🥄'}, {t:'Spoon', i:'🥄'}
+        ];
+        function initMemory() {
+            const board = document.getElementById('s-board'); board.innerHTML = '';
+            sItems.sort(() => Math.random() - 0.5).forEach(item => {
+                const c = document.createElement('div');
+                c.className = 'card';
+                c.innerHTML = `<div class="card-face card-front">?</div><div class="card-face card-back"><span>${item.i}</span><br>${item.t}</div>`;
+                c.onclick = function() {
+                    let flipped = document.querySelectorAll('.card.flipped:not(.matched)');
+                    if (flipped.length < 2 && !c.classList.contains('flipped')) {
+                        c.classList.add('flipped');
+                        flipped = document.querySelectorAll('.card.flipped:not(.matched)');
+                        if (flipped.length === 2) {
+                            if (flipped[0].innerHTML === flipped[1].innerHTML) {
+                                flipped.forEach(f => f.classList.add('matched'));
+                                if (document.querySelectorAll('.card.matched').length === 16) setTimeout(() => unlock(2, 'S'), 1000);
+                            } else { setTimeout(() => { flipped.forEach(f => f.classList.remove('flipped')); }, 800); }
+                        }
+                    }
+                };
+                board.appendChild(c);
+            });
+        }
+
+        // --- L4: Logic S ---
+        function checkL4(ans) {
+            if (ans === 'Socks') unlock(3, 'S');
+            else updateNPC("不對喔！這個東西是用來穿在腳上保暖的。");
+        }
+
+        // --- Final Check ---
+        function checkFinal() {
+            const code = (document.getElementById('p1').value + document.getElementById('p2').value + document.getElementById('p3').value + document.getElementById('p4').value).toUpperCase();
+            if(code === 'PASS') openStage('win');
+            else updateNPC("密碼錯誤！想想看這四個字母能拼成什麼英文單字？");
+        }
+    </script>
+</body>
+</html>
